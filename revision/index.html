@@ -347,7 +347,7 @@ function build(){
     f.slots=[];f.lc=(f.f+' '+f.d+' '+f.col+' '+f.t).toLowerCase();
     for(const s of f.s){
       const sku=f.f+s[0];
-      VIEWS.forEach((v,vi)=>{const id=sku+'_'+v[1];const o={id,sku,fam:f,code:s[0],fin:s[1],dim:s[2]||f.dim||'',vi,img:CAT.img[id]||null,n:i++};SLOTS.push(o);BYID[id]=o;f.slots.push(o);});
+      VIEWS.forEach((v,vi)=>{if(v[3]&&!(f.xv||[]).includes(v[0]))return;const id=sku+'_'+v[1];const o={id,sku,fam:f,code:s[0],fin:s[1],dim:s[2]||f.dim||'',vi,img:CAT.img[id]||null,n:i++};SLOTS.push(o);BYID[id]=o;f.slots.push(o);});
     }
   }
   FAMS=CAT.fams;
@@ -470,8 +470,8 @@ function famCard(f){
     h('div',{class:'sum'},h('span',{text:`${made}/${f.slots.length} hechas`}),ok?h('span',null,h('span',{class:'dot ok'}),' '+ok+' OK'):null,chg?h('span',null,h('span',{class:'dot chg'}),' '+chg+' por corregir'):null,
       !made?h('button',{class:'btn sm',type:'button',onclick:()=>{f.open=!f.open;refresh(true);}},f.open?'Ocultar huecos':'Ver huecos'):null)));
   if(open){
-    const tb=h('table',null,h('tr',null,h('th',{text:'Acabado'}),VIEWS.map(v=>h('th',{text:v[2]}))));
-    for(let i=0;i<f.s.length;i++){const nv=VIEWS.length,row=f.slots.slice(i*nv,i*nv+nv);
+    const fv=VIEWS.filter(v=>!v[3]||(f.xv||[]).includes(v[0]));const tb=h('table',null,h('tr',null,h('th',{text:'Acabado'}),fv.map(v=>h('th',{text:v[2]}))));
+    for(let i=0;i<f.s.length;i++){const nv=fv.length,row=f.slots.slice(i*nv,i*nv+nv);
       tb.append(h('tr',null,h('td',{class:'fn'},h('div',null,sw(row[0].fin),h('span',null,row[0].fin,' ',h('small',{text:row[0].code})))),
         row.map(s=>h('td',null,s.img?h('button',{class:'cell'+(inList.has(s.id)?'':' dim'),type:'button',onclick:()=>openV(s.id),title:`${s.sku} · ${VIEWS[s.vi][2]} · ${ST[s.st][0]}`},thumb(s),h('span',{class:'dot '+ST[s.st][1]})):h('div',{class:'cell miss'+(inList.has(s.id)?'':' dim'),title:s.sku+' · '+VIEWS[s.vi][2]+' · Falta'})))));
     }
@@ -775,7 +775,7 @@ async function watchCat(id){toast('Actualizando el retoque… tarda unos segundo
     try{const u=await signed('data/catalog.json');const c=await(await fetch(u,{cache:'no-store'})).json();
       if(JSON.stringify(c.img[id]||{})!==old){CAT=c;SLOTS.forEach(o=>{o.img=CAT.img[o.id]||null;});await signSprites();refresh(true);if(V.cur){showImg();renderPanel();}toast('Retoque actualizado.');return;}}catch(e){}}
   toast('No ha llegado ningún cambio. ¿Has guardado el archivo?');}
-function fromHash(){const id=location.hash.slice(1).replace(/-closeup-0/,'_closeup_0').replace(/-despiece$/,'_despiece').replace(/-ambiente$/,'_ambiente');if(id&&BYID[id]){if(!V.cur||V.cur.id!==id)openV(id,true);}}
+function fromHash(){const id=location.hash.slice(1).replace(/-closeup-0/,'_closeup_0').replace(/-despiece$/,'_despiece').replace(/-cepillo$/,'_cepillo').replace(/-producto-0/,'_producto_0').replace(/-ambiente$/,'_ambiente');if(id&&BYID[id]){if(!V.cur||V.cur.id!==id)openV(id,true);}}
 function init(){
   if(!window.supabase||CFG.url.indexOf('__')===0){$('#authCard').append(h('p',{class:'aerr',text:'Falta configurar la conexión con la base de datos.'}));return;}
   sb=supabase.createClient(CFG.url,CFG.key);
