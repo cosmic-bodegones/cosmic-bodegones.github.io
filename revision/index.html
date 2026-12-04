@@ -540,7 +540,7 @@ function showImg(){
   const i=list.indexOf(s);$('#vPos').textContent=i>=0?`${i+1}/${list.length}`:'';
   const hasRef=CAT.ref.includes(s.sku);$('#vRef').hidden=!hasRef;$('#vRef').setAttribute('aria-pressed',String(V.ref));
   const rn=isAdmin&&s.img&&V.ver===s.img.v?(CAT.rn||{})[s.id]:null;if(!rn||V.ref)V.rnd=false;$('#vRnd').hidden=!rn;$('#vRnd').setAttribute('aria-pressed',String(V.rnd));
-  const res=$('#vRes'),okHd=!V.ref&&hasHd(s,V.ver);res.hidden=!s.img||V.ref||V.rnd;$('#vHi').disabled=!okHd;
+  const res=$('#vRes'),okHd=!V.ref&&hasHd(s,V.ver);res.hidden=!s.img;res.style.visibility=V.ref?'hidden':'';$('#vHi').disabled=!okHd;
   $('#vHi').title=okHd?'Alta resolución (3580×4475)':'Esta imagen aún no tiene versión 4K';
   $('#vLo').setAttribute('aria-pressed',String(!(V.hd&&okHd)));$('#vHi').setAttribute('aria-pressed',String(V.hd&&okHd));
   const tag=$('#vTag');
