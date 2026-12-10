@@ -175,6 +175,7 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
 .reply{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--vm);border-left:2px solid #6C8EBF;padding-left:8px}
 .cmt.com .num{background:#6C8EBF}
 .cmt.priv{border-style:dashed}
+.pcam{display:flex;gap:10px;align-items:flex-start}.pcam img{width:84px;aspect-ratio:4/5;object-fit:cover;border-radius:6px;border:1px solid var(--vl);flex:none}.pcam span{font-size:12.5px;color:var(--vm)}
 .cmt .tag{font:600 10.5px var(--font-m);letter-spacing:.02em;padding:2px 6px;border-radius:999px;border:1px solid var(--vl);color:#ECEEEF}
 .cmt .tag.p{border-color:#C9A227;color:#E7C65A}
 .cmt{border:1px solid var(--vl);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
@@ -338,6 +339,7 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
           <button class="vb" id="cDraw" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z"/></svg><span id="cDrawT">Dibujar sobre la imagen</span></button>
           <button class="vb go" id="cSend" type="button" disabled>Guardar cambio</button>
         </div>
+        <div class="r" id="cPerspR" hidden><button class="vb" id="cPersp" type="button"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><span>Modificar perspectiva</span></button></div>
         <p class="hint" id="cHint">Los cambios se guardan en una lista. El estudio los aplica por tandas y aquí verás la imagen corregida.</p>
       </div>
     </aside>
@@ -352,6 +354,188 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
 <div id="lbox" hidden role="dialog" aria-label="Imagen ampliada"><img id="lbImg" alt=""><button class="ib" id="lbX" type="button" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button class="ib" id="lbP" type="button" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button class="ib" id="lbN" type="button" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
 <div id="toast" hidden role="status"></div>
 
+<script>/* PERSP-INI */
+/* Editor «Modificar perspectiva» de la galería COSMIC.
+   Carga el modelo 3D del accesorio (GLB del bucket) con la cámara actual del close-up y deja orbitar, cambiar la lente
+   y guardar la perspectiva elegida. Misma convención de cámara que pipeline3d/render.py:
+   Z arriba, mm; dir = (sin az·cos el, −cos az·cos el, sin el); cámara = target + dir·dist; sensor 36 mm en vertical; 4:5.
+   Uso: CosmicPersp.abrir({glbUrl, info, vista, imgUrl, titulo, cam, soloVer, onSave(cam, nota) → Promise}) */
+(function () {
+  'use strict';
+  const T3 = 'https://esm.sh/three@0.170.0';
+  let lib = null;
+  async function cargarLib() {
+    if (lib) return lib;
+    const [THREE, oc, gl, dr] = await Promise.all([
+      import(T3),
+      import(T3 + '/examples/jsm/controls/OrbitControls.js'),
+      import(T3 + '/examples/jsm/loaders/GLTFLoader.js'),
+      import(T3 + '/examples/jsm/loaders/DRACOLoader.js')]);
+    lib = { THREE, OrbitControls: oc.OrbitControls, GLTFLoader: gl.GLTFLoader, DRACOLoader: dr.DRACOLoader };
+    return lib;
+  }
+  const css = `
+#cpz{position:fixed;inset:0;z-index:60;background:#0D0E0F;color:#ECEEEF;display:flex;font:14px/1.4 'IBM Plex Sans',system-ui,sans-serif}
+#cpz .st{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+#cpz .fr{position:relative;aspect-ratio:4/5;height:calc(100% - 28px);max-width:calc(100% - 28px);box-shadow:0 0 0 1px #2D3237}
+#cpz canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#cpz .ov{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;opacity:0}
+#cpz .ld{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#5B636A;background:#D9D3C9;font-size:15px;text-align:center;padding:20px}
+#cpz .pn{width:330px;flex:none;border-left:1px solid #2D3237;background:#16191C;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+#cpz h3{margin:0;font:600 17px/1.25 Archivo,system-ui,sans-serif}
+#cpz .sub{color:#9BA3AA;font-size:12.5px;margin:2px 0 0}
+#cpz label{display:block;font-size:12.5px;color:#9BA3AA;margin-bottom:5px}
+#cpz .rw{display:grid;grid-template-columns:minmax(0,1fr) 78px;gap:8px;align-items:center}
+#cpz input[type=number],#cpz textarea{background:#0D0E0F;border:1px solid #2D3237;color:inherit;border-radius:7px;padding:6px 8px;font:inherit;width:100%;box-sizing:border-box}
+#cpz textarea{min-height:64px;resize:vertical}
+#cpz input[type=range]{width:100%}
+#cpz .ch{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+#cpz button{border:1px solid #3A4046;background:transparent;color:inherit;border-radius:8px;padding:8px 12px;font:500 13.5px/1.2 inherit;cursor:pointer}
+#cpz .ch button{padding:4px 8px;font-size:12.5px;border-radius:6px}
+#cpz button.go{background:#ECEEEF;border-color:#ECEEEF;color:#0D0E0F}
+#cpz button[disabled]{opacity:.4;cursor:default}
+#cpz .hud{font:12.5px/1.6 'IBM Plex Mono',monospace;color:#C9D0D5;background:#0D0E0F;border:1px solid #2D3237;border-radius:8px;padding:8px 10px}
+#cpz .ck{display:flex;gap:8px;align-items:center;font-size:13px;color:#C9D0D5}
+#cpz .hint{font-size:12.5px;color:#9BA3AA;margin:0}
+#cpz .bt{display:flex;gap:8px;flex-wrap:wrap}
+#cpz .x{position:absolute;top:10px;right:10px;z-index:2;background:rgba(13,14,15,.7)}
+@media (max-width:760px){#cpz{flex-direction:column}#cpz .st{flex:1 1 55%}#cpz .pn{width:auto;border-left:0;border-top:1px solid #2D3237;flex:1 1 45%}}`;
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const k in attrs || {}) { const v = attrs[k]; if (v == null) continue; if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
+    for (const c of kids) if (c != null) e.append(c);
+    return e;
+  }
+  const r1 = x => Math.round(x * 10) / 10, deg = Math.PI / 180;
+
+  async function abrir(o) {
+    if (document.getElementById('cpz')) return;
+    if (!document.getElementById('cpzcss')) document.head.append(el('style', { id: 'cpzcss' }, css));
+    const vistaCam = o.cam || (o.info.v && (o.info.v[o.vista] || o.info.v.c1 || o.info.v.c2)) || null;
+    const inicial = vistaCam ? Object.assign({ roll: 0, rotz: 0 }, vistaCam, { vr: !!(vistaCam.vr ?? vistaCam.verticales_rectas) })
+      : { target: [(o.info.lo[0] + o.info.hi[0]) / 2, (o.info.lo[1] + o.info.hi[1]) / 2, (o.info.lo[2] + o.info.hi[2]) / 2], az: 25, el: 25, dist: 2000, lens: 135, roll: 0, rotz: 0, vr: false };
+    if (o.info.v && o.info.v[o.vista] && o.info.v[o.vista].rotz != null && !o.cam) inicial.rotz = o.info.v[o.vista].rotz;
+
+    const canvas = el('canvas'), ov = o.imgUrl ? el('img', { class: 'ov', alt: '', src: o.imgUrl }) : null;
+    const ld = el('div', { class: 'ld', text: 'Cargando el modelo 3D…' });
+    const fr = el('div', { class: 'fr' }, canvas, ov, ld);
+    const hud = el('div', { class: 'hud' });
+    const lensR = el('input', { type: 'range', min: '0', max: '1000', step: '1' }), lensN = el('input', { type: 'number', min: '10', max: '4000', step: '1' });
+    const rollN = el('input', { type: 'range', min: '-45', max: '45', step: '0.5' });
+    const keep = el('input', { type: 'checkbox' }); keep.checked = true;
+    const vr = el('input', { type: 'checkbox' }); vr.checked = inicial.vr;
+    const opR = el('input', { type: 'range', min: '0', max: '100', step: '1', value: '0' });
+    const nota = el('textarea', { placeholder: 'Qué quieres ver en esta perspectiva (opcional).' });
+    const bSave = el('button', { class: 'go', type: 'button' }, 'Guardar esta perspectiva');
+    const chips = el('div', { class: 'ch' });
+    [35, 50, 85, 135, 200, 400, 800].forEach(f => chips.append(el('button', { type: 'button', onclick: () => setLens(f) }, String(f))));
+    const pn = el('aside', { class: 'pn' },
+      el('div', {}, el('h3', { text: o.soloVer ? 'Perspectiva pedida' : 'Modificar perspectiva' }), el('p', { class: 'sub', text: o.titulo || '' })),
+      el('p', { class: 'hint', text: 'Arrastra para girar alrededor del accesorio. Rueda o pellizco: acercar. Botón derecho o Mayús + arrastrar: desplazar.' }),
+      el('div', {}, el('label', { text: 'Lente (mm, sensor 36 mm en vertical)' }), el('div', { class: 'rw' }, lensR, lensN), chips),
+      el('label', { class: 'ck' }, keep, 'Mantener el tamaño del accesorio al cambiar la lente'),
+      el('div', {}, el('label', { text: 'Inclinación de la cámara (°)' }), rollN),
+      el('label', { class: 'ck' }, vr, 'Verticales rectas (descentramiento)'),
+      ov ? el('div', {}, el('label', { text: 'Comparar con la imagen actual (transparencia)' }), opR) : null,
+      hud,
+      el('div', { class: 'bt' }, el('button', { type: 'button', onclick: () => reset() }, 'Volver a la cámara actual')),
+      o.soloVer ? null : el('div', {}, el('label', { text: 'Nota' }), nota),
+      o.soloVer ? null : el('div', { class: 'bt' }, bSave),
+      o.soloVer ? null : el('p', { class: 'hint', text: 'Se guarda como petición en esta imagen, con una captura. El estudio renderiza esa cámara y genera la nueva versión.' }));
+    const bx = el('button', { class: 'x', type: 'button', onclick: () => cerrar() }, 'Cerrar');
+    const root = el('div', { id: 'cpz', role: 'dialog', 'aria-label': 'Modificar perspectiva' }, el('div', { class: 'st' }, fr, bx), pn);
+    document.body.append(root);
+    const onKey = e => { if (e.key === 'Escape') cerrar(); };
+    document.addEventListener('keydown', onKey);
+    if (ov) opR.oninput = () => { ov.style.opacity = opR.value / 100; };
+
+    let L, renderer, scene, camera, controls, group, raf = 0, vivo = true, lens = inicial.lens, roll = inicial.roll || 0;
+    function cerrar() { vivo = false; cancelAnimationFrame(raf); document.removeEventListener('keydown', onKey); try { controls && controls.dispose(); renderer && renderer.dispose(); } catch (e) { } root.remove(); }
+    try { L = await cargarLib(); } catch (e) { console.error(e); ld.textContent = 'No se ha podido cargar el visor 3D. Comprueba la conexión.'; return; }
+    if (!vivo) return;
+    const { THREE } = L;
+    try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); }
+    catch (e) { ld.textContent = 'Este navegador no puede mostrar 3D (WebGL).'; return; }
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+    scene = new THREE.Scene(); scene.background = new THREE.Color('#D9D3C9');
+    camera = new THREE.PerspectiveCamera(30, 0.8, 0.001, 60); camera.up.set(0, 0, 1);
+    const lo = o.info.lo.map(x => x / 1000), hi = o.info.hi.map(x => x / 1000), c = lo.map((x, i) => (x + hi[i]) / 2);
+    const R = Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]), 0.15);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x9a9080, 1.9));
+    const key0 = new THREE.DirectionalLight(0xfff4e6, 1.6);
+    key0.position.set(c[0] - R * 1.6, c[1] - R * 2.2, c[2] + R * 1.8); key0.target.position.set(c[0], c[1], c[2]); scene.add(key0, key0.target);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(c[0] + R * 2, c[1] - R * 1.5, c[2] + R * 0.3); scene.add(fill);
+    const wm = new THREE.MeshStandardMaterial({ color: '#D9D3C9', roughness: 0.95, metalness: 0, emissive: '#D9D3C9', emissiveIntensity: 0.45 });
+    const plano = (w, h, pos, vertical) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wm); if (vertical) m.rotation.x = Math.PI / 2; m.position.set(...pos); scene.add(m); return m; };
+    const vv = (o.info.v && o.info.v[o.vista]) || {};
+    if (o.info.kind === 'floor') { plano(8, 8, [0, 0, 0], false); plano(8, 8, [0, hi[1] + (vv.backdrop || 250) / 1000, 3.9], true); }
+    else { plano(4, 4, [0, 0.0002, c[2]], true); if (vv.floor_z != null) plano(4, 4, [0, 0, vv.floor_z / 1000], false); }
+    group = new THREE.Group(); scene.add(group);
+    controls = new L.OrbitControls(camera, canvas);
+    controls.enableDamping = true; controls.dampingFactor = 0.12; controls.screenSpacePanning = true; controls.zoomSpeed = 0.8; controls.minDistance = 0.02; controls.maxDistance = 40;
+
+    function aplicarCam(cm) {
+      const t = cm.target.map(x => x / 1000), a = cm.az * deg, e = cm.el * deg, d = cm.dist / 1000;
+      controls.target.set(...t);
+      camera.position.set(t[0] + Math.sin(a) * Math.cos(e) * d, t[1] - Math.cos(a) * Math.cos(e) * d, t[2] + Math.sin(e) * d);
+      group.rotation.z = (cm.rotz || 0) * deg;
+      roll = cm.roll || 0; rollN.value = roll; vr.checked = !!cm.vr;
+      setLens(cm.lens, true); controls.update();
+    }
+    function estado() {
+      const t = controls.target, p = camera.position, dx = p.x - t.x, dy = p.y - t.y, dz = p.z - t.z, d = Math.hypot(dx, dy, dz);
+      return { target: [r1(t.x * 1000), r1(t.y * 1000), r1(t.z * 1000)], az: r1(Math.atan2(dx, -dy) / deg), el: r1(Math.asin(dz / d) / deg), dist: Math.round(d * 1000), lens: Math.round(lens), roll: r1(roll), rotz: r1(group.rotation.z / deg), vr: vr.checked };
+    }
+    const lensDeSlider = v => Math.round(10 * Math.pow(400, v / 1000)), sliderDeLens = f => Math.round(1000 * Math.log(f / 10) / Math.log(400));
+    function setLens(f, sinMover) {
+      f = Math.max(10, Math.min(4000, +f || 85));
+      if (!sinMover && keep.checked && camera) { const t = controls.target, dir = camera.position.clone().sub(t); dir.multiplyScalar(f / lens); camera.position.copy(t).add(dir); }
+      lens = f; lensN.value = Math.round(f); lensR.value = sliderDeLens(f);
+      camera.fov = 2 * Math.atan(18 / f) / deg; camera.near = Math.max(0.001, camera.position.distanceTo(controls.target) / 200); camera.far = Math.max(60, camera.position.distanceTo(controls.target) * 4); camera.updateProjectionMatrix();
+    }
+    lensR.oninput = () => setLens(lensDeSlider(+lensR.value)); lensN.onchange = () => setLens(+lensN.value);
+    rollN.oninput = () => { roll = +rollN.value; };
+    function reset() { aplicarCam(inicial); }
+    function tam() { const w = fr.clientWidth, h = fr.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } }
+    new ResizeObserver(tam).observe(fr); tam();
+    function frame() {
+      if (!vivo) return; raf = requestAnimationFrame(frame);
+      controls.update();
+      const s = estado();
+      if (vr.checked) {
+        const p = camera.position, t = controls.target;
+        camera.lookAt(p.x - (p.x - t.x), p.y - (p.y - t.y), p.z);
+        const sh = -Math.tan(s.el * deg) * lens / 36, H = 1000, W = 800;
+        camera.setViewOffset(W, H, 0, -sh * H, W, H);
+      } else if (camera.view && camera.view.enabled) camera.clearViewOffset();
+      if (roll) camera.rotateZ(roll * deg);
+      renderer.render(scene, camera);
+      hud.textContent = `Giro ${s.az}°  ·  Elevación ${s.el}°\nDistancia ${s.dist} mm  ·  Lente ${s.lens} mm` + (s.roll ? `\nInclinación ${s.roll}°` : '');
+      hud.style.whiteSpace = 'pre-line';
+    }
+    aplicarCam(inicial); frame();
+    const loader = new L.GLTFLoader(), draco = new L.DRACOLoader();
+    draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/'); loader.setDRACOLoader(draco);
+    loader.load(o.glbUrl, g => {
+      const mat = new THREE.MeshStandardMaterial({ color: 0xb3b4b7, roughness: 0.45, metalness: 0.15, side: THREE.DoubleSide });
+      g.scene.traverse(m => { if (m.isMesh) { m.material = mat; if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals(); } });
+      group.add(g.scene); ld.remove();
+    }, undefined, e => { ld.textContent = 'No se ha podido cargar el modelo 3D de este accesorio.'; console.error(e); });
+    bSave.onclick = async () => {
+      if (!o.onSave) return; bSave.disabled = true;
+      try {
+        const cap = document.createElement('canvas'); cap.width = 480; cap.height = 600;
+        cap.getContext('2d').drawImage(canvas, 0, 0, 480, 600);
+        const cam = Object.assign(estado(), { n: o.n, vista: o.vista, thumb: cap.toDataURL('image/jpeg', 0.82) });
+        await o.onSave(cam, nota.value.trim()); cerrar();
+      } catch (e) { bSave.disabled = false; console.error(e); }
+    };
+  }
+  window.CosmicPersp = { abrir };
+})();
+
+/* PERSP-FIN */</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 (()=>{'use strict';
@@ -420,7 +604,7 @@ function ent(sku){return REV[sku]||(REV[sku]={st:{},c:{}});}
 function stamp(){return{by:me,author:myName,role:isAdmin?'e':'c'};}
 function fail(e){toast('No se ha podido guardar. Comprueba la conexión y vuelve a intentarlo.');console.error(e);throw e;}
 function applyStatus(r){const s=BYID[r.slot];if(!s)return;ent(s.sku).st[VK[s.vi]]={s:r.s,v:r.v,vmax:r.vmax,by:r.by,who:r.author,role:r.role,at:Date.parse(r.at)};}
-function applyComment(r){const s=BYID[r.slot];if(!s)return;ent(s.sku).c[r.id]={view:VK[s.vi],v:r.v,text:r.text,k:r.strokes||[],by:r.by,who:r.author,role:r.role,at:Date.parse(r.at),done:!!r.done,doneAt:r.done_at?Date.parse(r.done_at):null,doneV:r.done_v,note:r.note,del:!!r.deleted,priv:!!r.priv,tipo:r.tipo||'cambio',parent:r.parent||null};}
+function applyComment(r){const s=BYID[r.slot];if(!s)return;ent(s.sku).c[r.id]={view:VK[s.vi],v:r.v,text:r.text,k:r.strokes||[],by:r.by,who:r.author,role:r.role,at:Date.parse(r.at),done:!!r.done,doneAt:r.done_at?Date.parse(r.done_at):null,doneV:r.done_v,note:r.note,del:!!r.deleted,priv:!!r.priv,tipo:r.tipo||'cambio',parent:r.parent||null,cam:r.cam||null};}
 async function setOk(s,on,v){const row=Object.assign({slot:s.id,s:on?'ok':'',v:v||s.img.v,vmax:s.img.v,at:new Date().toISOString()},stamp());
   const{error}=await sb.from('rev_status').upsert(row);if(error)fail(error);applyStatus(row);refresh(true);}
 async function setOkMany(slots){const rows=slots.map(s=>Object.assign({slot:s.id,s:'ok',v:s.img.v,vmax:s.img.v,at:new Date().toISOString()},stamp()));
@@ -585,7 +769,7 @@ function openV(id,noHash){
   if(s.img&&SEEN[s.id]!==s.img.v){SEEN[s.id]=s.img.v;LS.set('cosmic_seen',SEEN);}
   $('#viewer').hidden=false;
   if(!noHash){try{location.replace('#'+hashOf(id));}catch(e){}}
-  V.z=1;V.tx=V.ty=0;layout();showImg();renderPanel();updSend();
+  V.z=1;V.tx=V.ty=0;layout();showImg();renderPanel();updSend();updPersp();
 }
 function closeV(){V.cur=null;$('#viewer').hidden=true;try{if(document.fullscreenElement)document.exitFullscreen();}catch(e){}try{location.replace('#galeria');}catch(e){}refresh(true);}
 function showImg(){
@@ -699,7 +883,7 @@ function renderPanel(){
       isChg(x)?null:h('span',{class:'tag',text:'Comentario'}),x.priv?h('span',{class:'tag p',text:'Privado'}):null,
       x.parent&&c.findIndex(y=>y.id===x.parent)>=0?h('span',{text:'· responde a #'+(c.findIndex(y=>y.id===x.parent)+1)}):null,
       x.done&&isChg(x)?h('span',{text:'· Resuelto'+(x.doneV?' en v'+x.doneV:'')}):null),
-    x.text?h('p',{text:x.text}):null,x.note?h('p',{class:'hint',text:x.note}):null,
+    x.text?h('p',{text:x.text}):null,x.cam?h('div',{class:'pcam'},h('img',{src:x.cam.thumb,alt:'Perspectiva pedida'}),h('div',{},h('span',{text:'Perspectiva: giro '+x.cam.az+'°, elevación '+x.cam.el+'°, lente '+x.cam.lens+' mm'}),h('div',{style:'margin-top:6px'},h('button',{class:'vb sm',type:'button',onclick:()=>abrirPersp(s,x.cam)},'Ver en 3D')))):null,x.note?h('p',{class:'hint',text:x.note}):null,
     h('div',{class:'a'},x.k&&x.k.length?h('button',{class:'vb sm',type:'button',onclick:()=>{V.sel=V.sel===x.id?null:x.id;V.ann=true;$('#vAnn').setAttribute('aria-pressed','true');if(V.ver!==s.img.v||V.ref||V.rnd){V.ref=false;V.rnd=false;showImg();}paint();renderPanel();}},V.sel===x.id?'Ver todos los dibujos':'Ver su dibujo'):null,
       !isChg(x)?null:x.done?h('button',{class:'vb sm',type:'button',onclick:()=>patchCm(s,x.id,{done:false})},'No está resuelto'):(isAdmin?h('button',{class:'vb sm',type:'button',onclick:()=>patchCm(s,x.id,{done:true,doneAt:Date.now(),doneV:s.img.v})},'Marcar resuelto'):null),
       isAdmin&&!x.priv&&x.by!==me?h('button',{class:'vb sm',type:'button',onclick:()=>{C.reply=x.id;C.replyN=i+1;C.kind='comentario';updKind();$('#cText').focus({preventScroll:true});}},'Responder'):null,
@@ -730,6 +914,15 @@ async function delVersion(s,v){
   await signAlt();showImg();await loadRev();toast(`v${v} eliminada de la galería. El archivo sigue en tu ordenador.`);
 }
 $('#cText').addEventListener('input',updSend);
+let M3D;async function m3d(){if(M3D!==undefined)return M3D;try{const u=await signed('m3d/index.json');M3D=await(await fetch(u,{cache:'no-store'})).json();}catch(e){M3D=null;}return M3D;}
+function perspDe(s){const n=s.sku.slice(3,11),m=/_closeup_0(\d)/.exec(s.id);const vista=m?({1:'c1',2:'c2',3:'cx',4:'cx'})[m[1]]:null;return{n,vista,info:M3D&&M3D[n]||null};}
+async function updPersp(){const s=V.cur;$('#cPerspR').hidden=true;if(!s||!s.img||mode!=='db')return;await m3d();if(V.cur!==s)return;const p=perspDe(s);$('#cPerspR').hidden=!(p.info&&p.vista&&p.info.v&&p.info.v[p.vista]);}
+async function abrirPersp(s,cam){await m3d();const p=perspDe(s);if(!p.info){toast('Este accesorio todavía no tiene modelo 3D.');return;}
+  let glb;try{glb=await signed('m3d/'+p.n+'.glb');}catch(e){toast('No se ha podido abrir el modelo 3D.');return;}
+  const vn=(VIEWS[s.vi]||[])[2]||'';
+  CosmicPersp.abrir({glbUrl:glb,info:p.info,n:p.n,vista:p.vista||'c1',cam:cam||null,soloVer:!!cam,imgUrl:cam?null:$('#vImg').src,titulo:s.sku+(vn?' · '+vn:''),
+    onSave:async(c,nota)=>{const ex=isAdmin?{tipo:'cambio',priv:true}:{};await addCm(s,nota||'Nueva perspectiva pedida desde el editor 3D.',[],Object.assign({cam:c},ex));toast('Perspectiva guardada en esta imagen.');}});}
+$('#cPersp').onclick=()=>{if(V.cur)abrirPersp(V.cur,null);};
 $('#cDraw').onclick=()=>{if(V.ref||V.rnd||V.ver!==V.cur.img.v){V.ref=false;V.rnd=false;V.ver=V.cur.img.v;showImg();renderPanel();}setDraw(!V.draw);};
 $('#cSend').onclick=async()=>{const s=V.cur,t=$('#cText').value.trim();if(!s||!s.img||(!t&&!V.strokes.length))return;const k=V.strokes;$('#cSend').disabled=true;
   const ex=isAdmin?(C.kind==='comentario'?{tipo:'comentario',priv:false,parent:C.reply||null}:{tipo:'cambio',priv:true}):null;
