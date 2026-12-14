@@ -314,6 +314,7 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
     <button class="ib t" id="vRef" type="button" aria-pressed="false" title="Comparar con la foto de producto">Foto original</button>
     <button class="ib t" id="vRnd" type="button" aria-pressed="false" title="Alternar entre la imagen final y el render 3D del CAD (tecla R)" hidden>Render 3D</button>
     <div class="rseg" id="vRes" role="group" aria-label="Resolución" hidden><button type="button" id="vLo" aria-pressed="true" title="Resolución de revisión (1120×1400)">Baja</button><button type="button" id="vHi" aria-pressed="false" title="Alta resolución (3580×4475)">4K</button></div>
+    <button class="ib" id="vDl" type="button" aria-label="Descargar la imagen en máxima calidad" title="Descargar en máxima calidad" hidden><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
     <button class="ib" id="vAnn" type="button" aria-pressed="true" aria-label="Mostrar u ocultar anotaciones" title="Anotaciones"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
     <button class="ib" id="vFs" type="button" aria-label="Pantalla completa" title="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button class="ib" id="vPanel" type="button" aria-pressed="true" aria-label="Mostrar u ocultar el panel" title="Panel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
@@ -780,6 +781,7 @@ function showImg(){
   const res=$('#vRes'),okHd=!V.ref&&hasHd(s,V.ver);res.hidden=!s.img;res.style.visibility=V.ref?'hidden':'';$('#vHi').disabled=!okHd;
   $('#vHi').title=okHd?'Alta resolución (3580×4475)':'Esta imagen aún no tiene versión 4K';
   $('#vLo').setAttribute('aria-pressed',String(!(V.hd&&okHd)));$('#vHi').setAttribute('aria-pressed',String(V.hd&&okHd));
+  const dl=$('#vDl');dl.hidden=!(s.img||V.ref);dl.title=V.ref?'Descargar la foto de producto':V.rnd&&rn?'Descargar el render 3D':(s.img&&hasHd(s,V.ver)?'Descargar en máxima calidad (4K · 3580 × 4475)':'Descargar en máxima calidad disponible (1120 × 1400; esta versión aún no tiene 4K)');
   const tag=$('#vTag');
   if(V.ref){vimg.hidden=false;const rv=(CAT.refv||{})[s.sku];setSrc(`ref/${s.sku}${rv?'.r'+rv:''}.jpg`);wrap.classList.remove('none');tag.hidden=false;tag.textContent=rv?'Foto de producto (acabado igualado a los close-ups)':'Foto de producto original (referencia de acabado)';cv.hidden=true;}
   else if(V.rnd&&rn){vimg.hidden=false;setSrc(`rn/${s.id}.${rn}.jpg`);wrap.classList.remove('none');tag.hidden=false;tag.textContent='Render 3D del CAD (geometría y encuadre de partida) · tecla R para volver a la imagen';cv.hidden=true;}
@@ -947,6 +949,15 @@ $('#vLo').onclick=()=>setRes(false);$('#vHi').onclick=()=>setRes(true);
 $('#vRef').onclick=()=>{V.ref=!V.ref;V.rnd=false;if(V.ref)setDraw(false);showImg();renderPanel();};
 function togRnd(){if(!V.cur||$('#vRnd').hidden)return;V.rnd=!V.rnd;V.keep=true;if(V.rnd){V.ref=false;setDraw(false);}showImg();}
 $('#vRnd').onclick=togRnd;
+async function dlImg(){const s=V.cur;if(!s)return;let p,name,q='';
+  if(V.ref){const rv=(CAT.refv||{})[s.sku];p=`ref/${s.sku}${rv?'.r'+rv:''}.jpg`;name=`${s.sku}_foto_producto.jpg`;}
+  else if(V.rnd&&(CAT.rn||{})[s.id]){p=`rn/${s.id}.${CAT.rn[s.id]}.jpg`;name=`${s.id}_render_3d.jpg`;}
+  else if(s.img){const hd=hasHd(s,V.ver);p=ip(hd?'hd':'img',s,V.ver);name=`${s.id}_v${V.ver}${hd?'_4K':''}.jpg`;q=hd?' (4K)':' (1120 × 1400)';}
+  else return;
+  try{const{data,error}=await sb.storage.from(CFG.bucket).createSignedUrl(p,600,{download:name});if(error)throw error;
+    const a=document.createElement('a');a.href=data.signedUrl;a.download=name;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();toast('Descargando '+name+q);}
+  catch(e){console.error(e);toast('No se ha podido descargar la imagen.');}}
+$('#vDl').onclick=dlImg;
 $('#vAnn').onclick=e=>{V.ann=!V.ann;e.currentTarget.setAttribute('aria-pressed',String(V.ann));paint();};
 $('#vPanel').onclick=e=>{const v=$('#viewer');v.classList.toggle('hidep');e.currentTarget.setAttribute('aria-pressed',String(!v.classList.contains('hidep')));requestAnimationFrame(layout);};
 $('#vFs').onclick=async()=>{const v=$('#viewer');try{if(document.fullscreenElement)await document.exitFullscreen();else await v.requestFullscreen();}catch(e){v.classList.add('hidep');$('#vPanel').setAttribute('aria-pressed','false');toast('Pantalla completa no disponible aquí. He ocultado el panel para ver la imagen más grande.');}requestAnimationFrame(layout);};
