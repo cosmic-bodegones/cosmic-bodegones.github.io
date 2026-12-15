@@ -595,7 +595,7 @@ function stOf(s){
   const c=chgs(s);if(c.some(x=>!x.done))return'cambios';
   const st=stE(s);
   if(st&&st.s==='ok'&&(st.v===s.img.v||st.vmax===s.img.v))return'ok';
-  if(c.length||(st&&st.s==='ok'))return'corregida';
+  if(c.some(x=>x.role!=='e')||(st&&st.s==='ok'))return'corregida';   /* cambios pedidos solo por el estudio: vuelve a «Pendiente de revisión» (el cliente aún no la ha visto) */
   return'revisar';
 }
 function unseen(s){return s.img&&SEEN[s.id]!==s.img.v;}
