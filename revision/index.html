@@ -592,10 +592,10 @@ function chgs(s){return cms(s).filter(isChg);}
 function stOf(s){
   if(!s.img)return'falta';
   const r=rv(s.sku);if(!r)return'revisar';
-  const c=chgs(s);if(c.some(x=>!x.done))return'cambios';
+  const c=chgs(s).filter(x=>!x.priv);if(c.some(x=>!x.done))return'cambios';   /* los cambios privados del estudio no cambian el estado */
   const st=stE(s);
   if(st&&st.s==='ok'&&(st.v===s.img.v||st.vmax===s.img.v))return'ok';
-  if(c.some(x=>x.role!=='e')||(st&&st.s==='ok'))return'corregida';   /* cambios pedidos solo por el estudio: vuelve a «Pendiente de revisión» (el cliente aún no la ha visto) */
+  if(c.length||(st&&st.s==='ok'))return'corregida';
   return'revisar';
 }
 function unseen(s){return s.img&&SEEN[s.id]!==s.img.v;}
@@ -939,7 +939,7 @@ function updKind(){const a=isAdmin&&mode!=='local';$('#cKind').hidden=!a;
   $('#kChg').setAttribute('aria-pressed',String(!com));$('#kCom').setAttribute('aria-pressed',String(com));
   $('#cSend').textContent=com?'Publicar comentario':'Guardar cambio';
   $('#cText').placeholder=com?'Escribe un comentario para el cliente.':'Describe el cambio. Si ayuda, marca la zona dibujando sobre la imagen.';
-  $('#cHint').textContent=com?'Lo verá el cliente en esta imagen. No pide ningún cambio ni cambia el estado.':'Privado: el cliente no lo ve. Queda en tu lista de cambios y la imagen pasa a «Pendiente de corrección» solo para ti.';
+  $('#cHint').textContent=com?'Lo verá el cliente en esta imagen. No pide ningún cambio ni cambia el estado.':'Privado: el cliente no lo ve y no cambia el estado de la imagen. Queda en tu lista de cambios.';
   $('#cReply').hidden=!(com&&C.reply);$('#cReplyT').textContent=C.reply?'Respondiendo al #'+C.replyN:'';}
 $('#kChg').onclick=()=>{C.kind='cambio';C.reply=null;LS.set('cosmic_kind',C.kind);updKind();};
 $('#kCom').onclick=()=>{C.kind='comentario';LS.set('cosmic_kind',C.kind);updKind();};
