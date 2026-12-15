@@ -194,10 +194,20 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
 .hint{font-size:12.5px;color:var(--vm);margin:0}
 .cf{border:1px solid #F0994A;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:14px}
 #viewer.hidep .panel{display:none}
+.crq{flex:0 0 44%;max-width:44%;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--vl);background:#fff}
+.crq[hidden]{display:none}
+.crqh{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--vs);color:#ECEEEF;font-size:13px;border-bottom:1px solid var(--vl)}
+.crqh b{font-weight:600;margin-right:auto}
+.crqh .rseg button{min-width:0}
+.crqh a{color:var(--vm);font-size:12.5px}
+.crqb{flex:1;overflow:auto;background:#fff}
+.crqb img{display:block;width:100%;height:auto;cursor:zoom-in}
+.crqb.z img{width:220%;max-width:none;cursor:zoom-out}
 @media (max-width:860px){
   .vbody{flex-direction:column}
   .stage{flex:1 1 54%;min-height:240px}
   .panel{width:auto;flex:1 1 46%;border-left:0;border-top:1px solid var(--vl)}
+  .crq{flex:1 1 46%;max-width:none;border-left:0;border-top:1px solid var(--vl)}
   #viewer.drawing .panel{display:none}
   .nav{display:none}
   .vtop{flex-wrap:wrap}.rseg button{padding:0 8px;min-width:38px}.vtop .ttl{order:9;flex:1 0 100%}.vtop #vPos{margin-left:auto}
@@ -313,6 +323,7 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
     <span class="mono" id="vPos" style="font-size:12.5px;color:var(--vm)"></span>
     <button class="ib t" id="vRef" type="button" aria-pressed="false" title="Comparar con la foto de producto">Foto original</button>
     <button class="ib t" id="vRnd" type="button" aria-pressed="false" title="Alternar entre la imagen final y el render 3D del CAD (tecla R)" hidden>Render 3D</button>
+    <button class="ib t" id="vCrq" type="button" aria-pressed="false" title="Mostrar u ocultar el croquis del fabricante al lado de la imagen (tecla C)" hidden>Croquis</button>
     <div class="rseg" id="vRes" role="group" aria-label="Resolución" hidden><button type="button" id="vLo" aria-pressed="true" title="Resolución de revisión (1120×1400)">Baja</button><button type="button" id="vHi" aria-pressed="false" title="Alta resolución (3580×4475)">4K</button></div>
     <button class="ib" id="vDl" type="button" aria-label="Descargar la imagen en máxima calidad" title="Descargar en máxima calidad" hidden><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
     <button class="ib" id="vAnn" type="button" aria-pressed="true" aria-label="Mostrar u ocultar anotaciones" title="Anotaciones"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -327,6 +338,7 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
       <div class="tag" id="vTag" hidden></div>
       <div class="dtools" id="dtools" hidden></div>
     </div>
+    <div class="crq" id="crq" hidden><div class="crqh"><b id="crqT"></b><div class="rseg" id="crqP" role="group" aria-label="Página del croquis"></div><a id="crqA" target="_blank" rel="noopener" title="Abrir el croquis en una pestaña nueva">Abrir</a></div><div class="crqb" id="crqB"><img id="crqImg" alt="Croquis del fabricante" title="Clic para ampliar o reducir"></div></div>
     <aside class="panel" id="panel">
       <div id="pMeta"></div>
       <div id="pStatus"></div>
@@ -759,7 +771,7 @@ function bulkAsk(){
 }
 
 /* ---------- visor ---------- */
-const V={hd:LS.get('cosmic_hd',false),cur:null,ver:0,ref:false,rnd:false,keep:false,ann:true,draw:false,pen:0,w:5,strokes:[],live:null,sel:null,z:1,tx:0,ty:0,bx:0,by:0,bw:0,bh:0,idx:0,cf:false};
+const V={crq:LS.get('cosmic_crq',false),crqN:'',crqP:0,hd:LS.get('cosmic_hd',false),cur:null,ver:0,ref:false,rnd:false,keep:false,ann:true,draw:false,pen:0,w:5,strokes:[],live:null,sel:null,z:1,tx:0,ty:0,bx:0,by:0,bw:0,bh:0,idx:0,cf:false};
 const stage=$('#stage'),wrap=$('#wrap'),cv=$('#cv'),ctx=cv.getContext('2d'),vimg=$('#vImg');
 function hashOf(id){return id.replace(/_/g,'-');}
 function openV(id,noHash){
@@ -777,7 +789,7 @@ function showImg(){
   const s=V.cur;$('#vSku').textContent=s.sku+'  ·  '+VIEWS[s.vi][2];$('#vSub').textContent=s.fam.d+' · '+s.fam.col+' · '+s.fin;
   const i=list.indexOf(s);$('#vPos').textContent=i>=0?`${i+1}/${list.length}`:'';
   const hasRef=CAT.ref.includes(s.sku);$('#vRef').hidden=!hasRef;$('#vRef').setAttribute('aria-pressed',String(V.ref));
-  const rn=isAdmin&&s.img&&V.ver===s.img.v?(CAT.rn||{})[s.id]:null;if(!rn||V.ref)V.rnd=false;$('#vRnd').hidden=!rn;$('#vRnd').setAttribute('aria-pressed',String(V.rnd));
+  const rn=isAdmin&&s.img&&V.ver===s.img.v?(CAT.rn||{})[s.id]:null;if(!rn||V.ref)V.rnd=false;$('#vRnd').hidden=!rn;$('#vRnd').setAttribute('aria-pressed',String(V.rnd));updCrq();
   const res=$('#vRes'),okHd=!V.ref&&hasHd(s,V.ver);res.hidden=!s.img;res.style.visibility=V.ref?'hidden':'';$('#vHi').disabled=!okHd;
   $('#vHi').title=okHd?'Alta resolución (3580×4475)':'Esta imagen aún no tiene versión 4K';
   $('#vLo').setAttribute('aria-pressed',String(!(V.hd&&okHd)));$('#vHi').setAttribute('aria-pressed',String(V.hd&&okHd));
@@ -947,6 +959,17 @@ $('#cReplyX').onclick=()=>{C.reply=null;updKind();};
 $('#vClose').onclick=closeV;$('#vPrev').onclick=()=>step(-1);$('#vNext').onclick=()=>step(1);
 $('#vLo').onclick=()=>setRes(false);$('#vHi').onclick=()=>setRes(true);
 $('#vRef').onclick=()=>{V.ref=!V.ref;V.rnd=false;if(V.ref)setDraw(false);showImg();renderPanel();};
+function crqOf(s){return isAdmin&&s&&/_despiece$/.test(s.id)?(CAT.cr||{})[s.id.slice(3,11)]||null:null;}
+let crqTok=0;
+function updCrq(){const s=V.cur,pg=crqOf(s),on=!!(V.crq&&pg),b=$('#vCrq'),box=$('#crq');b.hidden=!pg;b.setAttribute('aria-pressed',String(on));
+  if(box.hidden===on){box.hidden=!on;requestAnimationFrame(layout);}if(!on)return;
+  const n=s.id.slice(3,11);if(V.crqN!==n){V.crqN=n;V.crqP=0;$('#crqB').classList.remove('z');}V.crqP=Math.min(V.crqP,pg.length-1);
+  $('#crqT').textContent='Croquis '+n+(pg.length>1?' · pág. '+(V.crqP+1)+'/'+pg.length:'');
+  const sg=$('#crqP');sg.replaceChildren(...(pg.length>1?pg.map((x,i)=>h('button',{type:'button','aria-pressed':String(i===V.crqP),onclick:()=>{V.crqP=i;$('#crqB').classList.remove('z');$('#crqB').scrollTo(0,0);updCrq();}},String(i+1))):[]));
+  const p=`cr/${n}_p${V.crqP+1}.${pg[V.crqP]}.jpg`,k=++crqTok,im=$('#crqImg');if(im.dataset.p===p)return;im.dataset.p=p;im.removeAttribute('src');$('#crqA').removeAttribute('href');
+  signed(p).then(u=>{if(k!==crqTok)return;im.src=u;$('#crqA').href=u;}).catch(()=>toast('No se ha podido cargar el croquis.'));}
+function togCrq(){if(!V.cur||$('#vCrq').hidden)return;V.crq=!V.crq;LS.set('cosmic_crq',V.crq);updCrq();}
+$('#vCrq').onclick=togCrq;$('#crqImg').onclick=()=>$('#crqB').classList.toggle('z');
 function togRnd(){if(!V.cur||$('#vRnd').hidden)return;V.rnd=!V.rnd;V.keep=true;if(V.rnd){V.ref=false;setDraw(false);}showImg();}
 $('#vRnd').onclick=togRnd;
 async function dlImg(){const s=V.cur;if(!s)return;let p,name,q='';
@@ -964,7 +987,7 @@ $('#vFs').onclick=async()=>{const v=$('#viewer');try{if(document.fullscreenEleme
 document.addEventListener('fullscreenchange',()=>requestAnimationFrame(layout));
 window.addEventListener('resize',()=>{if(V.cur)layout();});
 document.addEventListener('keydown',e=>{if(!$('#lbox').hidden){if(e.key==='Escape')$('#lbox').hidden=true;else if(e.key==='ArrowRight'&&LB.ims.length>1)lbStep(1);else if(e.key==='ArrowLeft'&&LB.ims.length>1)lbStep(-1);return;}if(e.key==='Escape'&&!$('#drawer').hidden){$('#drawer').hidden=true;return;}if($('#viewer').hidden)return;const t=e.target.tagName;if(t==='TEXTAREA'||t==='INPUT'||t==='SELECT'){if(e.key==='Escape')e.target.blur();return;}
-  if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);else if((e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)togRnd();else if(e.key==='Escape'){if(V.draw)setDraw(false);else if(!$('#drawer').hidden)$('#drawer').hidden=true;else closeV();}});
+  if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1);else if((e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)togRnd();else if((e.key==='c'||e.key==='C')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)togCrq();else if(e.key==='Escape'){if(V.draw)setDraw(false);else if(!$('#drawer').hidden)$('#drawer').hidden=true;else closeV();}});
 
 /* ---------- cajón: cambios pedidos y accesos ---------- */
 function pending(){const o=[];for(const s of SLOTS){if(!s.img)continue;for(const c of chgs(s))if(!c.done)o.push({s,c});}return o;}
