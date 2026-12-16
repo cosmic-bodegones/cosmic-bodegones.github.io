@@ -247,6 +247,18 @@ a.vb{text-decoration:none;display:inline-flex;align-items:center;gap:6px;color:i
 .chip.du .c{color:#8A6D0B}
 .chip.du[aria-pressed="true"]{background:#5C4A0C;border-color:#5C4A0C;color:#fff}
 .chip.du[aria-pressed="true"] .c{color:#fff}
+.chip.pq{border-color:#2F6F8F}
+.chip.pq .c{color:#1F5670}
+.chip.pq[aria-pressed="true"]{background:#1F5670;border-color:#1F5670;color:#fff}
+.chip.pq[aria-pressed="true"] .c{color:#fff}
+.duda.pq{border-left-color:#2F6F8F}
+.duda.pq.res{border-left-color:var(--ok)}
+.duda .env{display:flex;flex-direction:column;gap:8px;border:1px dashed #2F6F8F;border-radius:8px;padding:10px}
+.duda .env input[type=text]{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:7px 10px;font:inherit}
+.duda .env .sel{display:flex;flex-wrap:wrap;gap:8px}
+.duda .env .sel label{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12.5px;color:var(--muted);cursor:pointer}
+.duda .env .sel img{height:110px;width:auto;border:1px solid var(--line);border-radius:6px}
+.duda .sent{font-size:13px;color:#1F5670;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
 .dudas{display:flex;flex-direction:column;gap:12px;padding:0 16px 24px;max-width:1100px}
 .duda{border:1px solid var(--line);border-left:4px solid #C9A227;background:var(--surface);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .duda.res{border-left-color:var(--ok);opacity:.8}
@@ -565,7 +577,9 @@ const CFG=window.COSMIC_CFG||{url:'https://gugnnwpxrtdkqelwecsf.supabase.co',key
 let CAT,VIEWS=[],VK=[],FAMS=[],SLOTS=[],BYID={},REV={},SIGN={},signedAt=0,SEEN=LS.get('cosmic_seen',{});
 let sb=null,me=null,myName='',isAdmin=false,mode='wait';
 let DEL={};                                     /* versiones eliminadas por el admin: {slot: Set(v)} (tabla rev_deleted) */
-const DU={on:LS.get('cosmic_dudas',false),list:[]};   /* DUDAS: solo admin (tabla rev_dudas, imágenes en dudas/) */
+const DU={on:LS.get('cosmic_dudas',false),list:[]};
+const PQ={on:LS.get('cosmic_preg',false),list:[],draft:{},sig:''};   /* PREGUNTAS AL CLIENTE: las envía el admin desde DUDAS (tabla rev_preguntas, imágenes en preguntas/) */
+const panelOn=()=>(isAdmin&&DU.on)||PQ.on;   /* DUDAS: solo admin (tabla rev_dudas, imágenes en dudas/) */
 const F=Object.assign({q:'',col:'',tipo:'',fin:'',view:'',st:'con',sort:'ref',unseen:false,cm:false,lay:'img'},LS.get('cosmic_filters',{}));
 let list=[],shown=0,famList=[];
 const PAGE=60;
@@ -686,15 +700,16 @@ function refresh(keep){
   const n=$('#nChg');n.textContent=all.cambios;n.classList.toggle('z',!all.cambios);
   const con=cnt.revisar+cnt.cambios+cnt.corregida+cnt.ok;
   const chips=[['','Todas',con+cnt.falta,null],['con','Hechas',con,null],['revisar','Pendientes de revisión',cnt.revisar,'rev'],['cambios','Pendientes de corrección',cnt.cambios,'chg'],['corregida','Pendientes de validación',cnt.corregida,'fix'],['ok','OK',cnt.ok,'ok'],['falta','Faltan',cnt.falta,'miss']];
-  const duOn=isAdmin&&DU.on;
-  $('#stChips').replaceChildren(...chips.map(c=>h('button',{class:'chip',type:'button','aria-pressed':String(!duOn&&F.st===c[0]),onclick:()=>{F.st=c[0];setDu(false);save();refresh();}},c[3]&&h('span',{class:'dot '+c[3]}),c[1],h('span',{class:'c',text:c[2]}))),
-    isAdmin?h('button',{class:'chip du',type:'button','aria-pressed':String(duOn),title:'Preguntas del estudio. Solo las ves tú.',onclick:()=>{setDu(true);refresh();}},'DUDAS',h('span',{class:'c',text:'('+DU.list.filter(d=>!d.resuelta).length+')'})):null);
+  const duOn=isAdmin&&DU.on,pqOn=PQ.on&&!duOn,pqOpen=PQ.list.filter(p=>!p.resuelta&&(isAdmin||!p.respuesta)).length;
+  $('#stChips').replaceChildren(...chips.map(c=>h('button',{class:'chip',type:'button','aria-pressed':String(!duOn&&!pqOn&&F.st===c[0]),onclick:()=>{F.st=c[0];setDu(false);setPq(false);save();refresh();}},c[3]&&h('span',{class:'dot '+c[3]}),c[1],h('span',{class:'c',text:c[2]}))),
+    isAdmin?h('button',{class:'chip du',type:'button','aria-pressed':String(duOn),title:'Preguntas del estudio. Solo las ves tú.',onclick:()=>{setDu(true);refresh();}},'DUDAS',h('span',{class:'c',text:'('+DU.list.filter(d=>!d.resuelta).length+')'})):null,
+    (isAdmin||PQ.list.length)?h('button',{class:'chip pq',type:'button','aria-pressed':String(pqOn),title:isAdmin?'Preguntas enviadas al cliente y sus respuestas.':'Preguntas del estudio sobre imágenes concretas.',onclick:()=>{setPq(true);refresh();}},isAdmin?'DUDAS CLIENTE':'PREGUNTAS DEL ESTUDIO',h('span',{class:'c',text:'('+pqOpen+')'})):null);
   $('#tUnseen').setAttribute('aria-pressed',String(F.unseen));$('#tCm').setAttribute('aria-pressed',String(F.cm));
-  $('#mImg').setAttribute('aria-pressed',String(F.lay==='img'&&!(isAdmin&&DU.on)));$('#mAcc').setAttribute('aria-pressed',String(F.lay==='acc'&&!(isAdmin&&DU.on)));
+  $('#mImg').setAttribute('aria-pressed',String(F.lay==='img'&&!panelOn()));$('#mAcc').setAttribute('aria-pressed',String(F.lay==='acc'&&!panelOn()));
   {const na=['q','col','tipo','fin','view'].filter(k=>F[k]!=='').length;$('#fsum').textContent='Filtros y búsqueda'+(na?` (${na} activo${na>1?'s':''})`:'');}
-  $('#cnt').textContent=duOn?`${DU.list.length} duda${DU.list.length===1?'':'s'} · ${DU.list.filter(d=>!d.resuelta).length} sin resolver`:F.lay==='img'?`${list.length} imágenes`:`${famList.length} accesorios · ${list.length} imágenes`;
+  $('#cnt').textContent=duOn?`${DU.list.length} duda${DU.list.length===1?'':'s'} · ${DU.list.filter(d=>!d.resuelta).length} sin resolver`:pqOn?`${PQ.list.length} pregunta${PQ.list.length===1?'':'s'} · ${PQ.list.filter(p=>!p.respuesta&&!p.resuelta).length} sin responder`:F.lay==='img'?`${list.length} imágenes`:`${famList.length} accesorios · ${list.length} imágenes`;
   const bulk=$('#bBulk');const cand=list.filter(s=>s.st==='revisar'||s.st==='corregida');
-  bulk.hidden=duOn||!(cand.length&&cand.length<=400&&(F.st==='revisar'||F.st==='corregida')&&mode!=='wait');
+  bulk.hidden=duOn||pqOn||!(cand.length&&cand.length<=400&&(F.st==='revisar'||F.st==='corregida')&&mode!=='wait');
   bulk.textContent=`Dar OK a las ${cand.length} de la lista`;
   if(!keep)shown=0;
   renderList(keep);
@@ -731,6 +746,7 @@ function famCard(f){
 function renderList(keep){
   const root=$('#list');const n=Math.max(shown,F.lay==='img'?PAGE:10);
   if(isAdmin&&DU.on){renderDudas(root);return;}
+  if(PQ.on){renderPreg(root);return;}
   if(F.lay==='img'){
     if(!list.length){root.replaceChildren(h('p',{class:'empty',text:'No hay imágenes con estos filtros.'}));shown=0;return;}
     const g=h('div',{class:'grid'});shown=Math.min(n,list.length);for(let i=0;i<shown;i++)g.append(tile(list[i]));root.replaceChildren(g);
@@ -1020,7 +1036,8 @@ let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clea
 function setConn(){const c=$('#conn');c.className='conn on';c.textContent=myName+(isAdmin?' · Estudio':'');$('#bOut').hidden=false;}
 
 /* ---------- DUDAS (solo admin): preguntas del estudio con imágenes. RLS: un cliente no recibe ninguna fila ni puede firmar dudas/* ---------- */
-function setDu(on){if(DU.on===on)return;DU.on=on;DU.sig='';LS.set('cosmic_dudas',on);}
+function setDu(on){if(on&&PQ.on){PQ.on=false;LS.set('cosmic_preg',false);}if(DU.on===on)return;DU.on=on;DU.sig='';LS.set('cosmic_dudas',on);}
+function setPq(on){if(on&&DU.on){DU.on=false;DU.sig='';LS.set('cosmic_dudas',false);}if(PQ.on===on)return;PQ.on=on;PQ.sig='';LS.set('cosmic_preg',on);}
 async function loadDudas(){
   if(!isAdmin)return;
   const{data,error}=await sb.from('rev_dudas').select('*').order('at',{ascending:false});
@@ -1029,7 +1046,7 @@ async function loadDudas(){
   if(ps.length){const r=await sb.storage.from(CFG.bucket).createSignedUrls(ps,43200);if(!r.error)r.data.forEach(d=>{if(d.signedUrl)SIGN[d.path]={u:d.signedUrl,t:Date.now()+4e7};});}
   refresh(true);
 }
-DU.draft={};DU.sig='';
+DU.draft={};DU.sig='';DU.env={};
 function dudaSlot(d){if(d.slot&&BYID[d.slot])return BYID[d.slot];if(d.sku){const ss=SLOTS.filter(x=>x.sku===d.sku);return ss.find(x=>x.img)||ss[0]||null;}return null;}
 function dudaCard(d){
   const s=dudaSlot(d),ims=(d.imagenes||[]).map(p=>(SIGN[p]||{}).u).filter(Boolean),dr=DU.draft[d.id];
@@ -1042,7 +1059,9 @@ function dudaCard(d){
     ims.length?h('div',{class:'ims'},ims.map((u,i)=>h('button',{type:'button','aria-label':'Ampliar imagen '+(i+1),onclick:()=>lbOpen(ims,i)},h('img',{src:u,alt:'Imagen '+(i+1)+' de la duda',loading:'lazy'})))):null,
     h('p',{class:'q',text:d.pregunta}),
     d.respuesta?h('p',{class:'ans'},h('small',{text:'Tu respuesta'+(d.respondida_at?' · '+fdate(Date.parse(d.respondida_at)):'')}),d.respuesta):null,
+    sentInfo(d),envEditor(d),
     d.resuelta?null:ta,h('div',{class:'r'},
+      DU.env[d.id]?null:h('button',{class:'btn sm',type:'button',onclick:()=>{DU.env[d.id]={titulo:d.titulo||'',mensaje:d.borrador_cliente||d.pregunta||'',sel:(d.imagenes||[]).map(()=>true)};DU.sig='';refresh(true);}},'Enviar al cliente…'),
       d.resuelta?null:h('button',{class:'btn sm pri',type:'button',onclick:async e=>{const t=ta.value.trim();if(!t){toast('Escribe la respuesta.');return;}e.currentTarget.disabled=true;
         if(await saveDuda(d.id,{respuesta:t})){delete DU.draft[d.id];toast('Respuesta guardada.');}}},d.respuesta?'Cambiar respuesta':'Responder'),
       d.resuelta?h('button',{class:'btn sm',type:'button',onclick:()=>saveDuda(d.id,{resuelta:false})},'Reabrir')
@@ -1059,6 +1078,68 @@ function renderDudas(root){
   if(!op.length)kids.push(h('p',{class:'empty',style:'padding:20px 0',text:'No hay dudas pendientes.'}));
   kids.push(...op.map(dudaCard));
   if(rs.length){const det=h('details',{class:'dres'},h('summary',{text:`Resueltas (${rs.length})`}),...rs.map(dudaCard));det.open=wasOpen;kids.push(det);}
+  root.replaceChildren(h('div',{class:'dudas'},kids));shown=0;
+}
+/* ---------- PREGUNTAS AL CLIENTE: el admin las envía desde una DUDA editando el texto; el cliente las ve y responde (rpc responder_pregunta) ---------- */
+function sentInfo(d){
+  const ps=PQ.list.filter(p=>p.duda_id===d.id);if(!ps.length)return null;
+  return h('div',{class:'sent'},ps.map(p=>h('span',null,'Enviada al cliente · '+fdate(Date.parse(p.at))+' · ',p.resuelta?'resuelta':p.respuesta?h('b',{text:'respondida por '+(p.respondida_por||'el cliente')}):'sin respuesta',' ',
+    h('button',{class:'lnk',type:'button',onclick:()=>{setPq(true);refresh();}},'ver')))); }
+function envEditor(d){
+  const st=DU.env[d.id];if(!st)return null;
+  const ims=(d.imagenes||[]).map(p=>(SIGN[p]||{}).u);
+  const ti=h('input',{type:'text','aria-label':'Título para el cliente',placeholder:'Título'});ti.value=st.titulo;ti.addEventListener('input',()=>{st.titulo=ti.value;});
+  const ta=h('textarea',{'aria-label':'Mensaje para el cliente',style:'min-height:120px'});ta.value=st.mensaje;ta.addEventListener('input',()=>{st.mensaje=ta.value;});
+  const sel=ims.length?h('div',{class:'sel'},ims.map((u,i)=>{const cb=h('input',{type:'checkbox',checked:st.sel[i]});cb.addEventListener('change',()=>{st.sel[i]=cb.checked;});
+    return h('label',null,u?h('img',{src:u,alt:'Imagen '+(i+1)}):h('span',{text:'Imagen '+(i+1)}),h('span',null,cb,' incluir'));})):null;
+  return h('div',{class:'env'},h('b',{text:'Mensaje para el cliente (edítalo antes de enviarlo)'}),ti,ta,sel,
+    h('div',{class:'r'},h('button',{class:'btn sm pri',type:'button',onclick:async e=>{const b=e.currentTarget;const m=st.mensaje.trim();if(!m){toast('Escribe el mensaje.');return;}b.disabled=true;
+      if(await enviarPregunta(d,st.titulo.trim(),m,(d.imagenes||[]).filter((p,i)=>st.sel[i]))){delete DU.env[d.id];DU.sig='';refresh(true);toast('Enviada al cliente.');}else b.disabled=false;}},'Enviar al cliente'),
+      h('button',{class:'btn sm',type:'button',onclick:()=>{delete DU.env[d.id];DU.sig='';refresh(true);}},'Cancelar')));
+}
+async function enviarPregunta(d,titulo,mensaje,srcs){
+  const tag=Date.now().toString(36)+Math.random().toString(36).slice(2,6),dst=[];
+  for(let i=0;i<srcs.length;i++){const to='preguntas/'+tag+'_'+(i+1)+'.jpg';const r=await sb.storage.from(CFG.bucket).copy(srcs[i],to);
+    if(r.error){console.error(r.error);toast('No se ha podido copiar una imagen. Inténtalo de nuevo.');if(dst.length)await sb.storage.from(CFG.bucket).remove(dst);return false;}dst.push(to);}
+  const{error}=await sb.from('rev_preguntas').insert({duda_id:d.id,slot:d.slot,sku:d.sku,titulo,mensaje,imagenes:dst});
+  if(error){console.error(error);toast('No se ha podido enviar. Comprueba la conexión.');if(dst.length)await sb.storage.from(CFG.bucket).remove(dst);return false;}
+  await loadPreg();return true;
+}
+async function loadPreg(){
+  const{data,error}=await sb.from('rev_preguntas').select('*').order('at',{ascending:false});
+  if(error){console.error(error);return;}
+  PQ.list=data;const ps=[...new Set(data.flatMap(p=>p.imagenes||[]))].filter(p=>!(SIGN[p]&&SIGN[p].t>Date.now()));
+  if(ps.length){const r=await sb.storage.from(CFG.bucket).createSignedUrls(ps,43200);if(!r.error)r.data.forEach(x=>{if(x.signedUrl)SIGN[x.path]={u:x.signedUrl,t:Date.now()+4e7};});}
+  DU.sig='';refresh(true);
+}
+function pregCard(p){
+  const s=dudaSlot(p),ims=(p.imagenes||[]).map(x=>(SIGN[x]||{}).u).filter(Boolean),dr=PQ.draft[p.id];
+  const ta=h('textarea',{placeholder:p.respuesta?'Escribe aquí si quieres cambiar la respuesta…':'Escribe tu respuesta…','aria-label':'Respuesta'});ta.value=dr!=null?dr:'';
+  ta.addEventListener('input',()=>{PQ.draft[p.id]=ta.value;});
+  return h('article',{class:'duda pq'+(p.resuelta?' res':'')},
+    h('header',null,h('h3',{text:p.titulo||'Pregunta del estudio'}),h('div',{class:'meta'},h('span',{text:fdate(Date.parse(p.at))}),
+      s?h('button',{class:'lnk',type:'button',onclick:()=>openV(s.id)},(p.slot?s.sku+' · '+VIEWS[s.vi][2]:p.sku)+' · ver en la galería'):(p.slot||p.sku)?h('span',{class:'mono',text:p.slot||p.sku}):null,
+      p.resuelta?h('span',null,h('span',{class:'dot ok'}),' Resuelta'):p.respuesta?h('span',{text:'Respondida'}):h('span',{text:'Pendiente de respuesta'}))),
+    ims.length?h('div',{class:'ims'},ims.map((u,i)=>h('button',{type:'button','aria-label':'Ampliar imagen '+(i+1),onclick:()=>lbOpen(ims,i)},h('img',{src:u,alt:'Imagen '+(i+1)+' de la pregunta',loading:'lazy'})))):null,
+    h('p',{class:'q',text:p.mensaje}),
+    p.respuesta?h('p',{class:'ans'},h('small',{text:'Respuesta de '+(p.respondida_por||'el cliente')+(p.respondida_at?' · '+fdate(Date.parse(p.respondida_at)):'')}),p.respuesta):null,
+    p.resuelta?null:ta,h('div',{class:'r'},
+      p.resuelta?null:h('button',{class:'btn sm pri',type:'button',onclick:async e=>{const t=ta.value.trim();if(!t){toast('Escribe la respuesta.');return;}const b=e.currentTarget;b.disabled=true;
+        const{error}=await sb.rpc('responder_pregunta',{p_id:p.id,p_texto:t});if(error){console.error(error);toast('No se ha podido guardar. Comprueba la conexión.');b.disabled=false;return;}
+        delete PQ.draft[p.id];toast('Respuesta enviada al estudio.');loadPreg();}},p.respuesta?'Cambiar respuesta':'Responder'),
+      isAdmin?(p.resuelta?h('button',{class:'btn sm',type:'button',onclick:()=>savePreg(p.id,{resuelta:false})},'Reabrir'):h('button',{class:'btn sm',type:'button',onclick:()=>savePreg(p.id,{resuelta:true})},'Marcar resuelta')):null,
+      isAdmin?h('button',{class:'btn sm',type:'button',onclick:async()=>{if(!confirm('¿Retirar esta pregunta? El cliente dejará de verla.'))return;
+        const{error}=await sb.from('rev_preguntas').delete().eq('id',p.id);if(error){toast('No se ha podido retirar.');return;}if((p.imagenes||[]).length)await sb.storage.from(CFG.bucket).remove(p.imagenes);toast('Pregunta retirada.');loadPreg();}},'Retirar'):null));
+}
+async function savePreg(id,u){const{error}=await sb.from('rev_preguntas').update(u).eq('id',id);if(error){toast('No se ha podido guardar.');return;}loadPreg();}
+function renderPreg(root){
+  const sig=JSON.stringify(PQ.list)+PQ.list.flatMap(p=>p.imagenes||[]).map(x=>SIGN[x]?1:0).join('');if(sig===PQ.sig&&root.querySelector('.dudas'))return;PQ.sig=sig;
+  const op=PQ.list.filter(p=>!p.resuelta).sort((a,b)=>(!!a.respuesta)-(!!b.respuesta)||b.at.localeCompare(a.at)),rs=PQ.list.filter(p=>p.resuelta);
+  const wasOpen=!!(root.querySelector('.dres')||{}).open;
+  const kids=[h('p',{class:'hint',style:'color:var(--muted);margin:0',text:isAdmin?'Esto es lo que ve el cliente. Las preguntas se envían desde DUDAS con «Enviar al cliente…»; aquí llegan sus respuestas.':'Preguntas del estudio sobre imágenes concretas. Escribe tu respuesta y pulsa «Responder»: el estudio la recibirá.'})];
+  if(!op.length)kids.push(h('p',{class:'empty',style:'padding:20px 0',text:'No hay preguntas pendientes.'}));
+  kids.push(...op.map(pregCard));
+  if(rs.length){const det=h('details',{class:'dres'},h('summary',{text:`Resueltas (${rs.length})`}),...rs.map(pregCard));det.open=wasOpen;kids.push(det);}
   root.replaceChildren(h('div',{class:'dudas'},kids));shown=0;
 }
 const LB={ims:[],i:0};
@@ -1116,9 +1197,9 @@ async function loadApp(){
     const u=await signed('data/catalog.json');CAT=await(await fetch(u,{cache:'no-store'})).json();
     build();try{setDel(await fetchAll('rev_deleted'));}catch(e){console.error(e);}
     await Promise.all([signSprites(),signAlt()]);initFilters();mode='db';setConn();refresh();await loadRev();fromHash();window.addEventListener('hashchange',fromHash);
-    sb.channel('rev').on('postgres_changes',{event:'*',schema:'public',table:'rev_status'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_comments'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_deleted'},rtLoad).subscribe();
-    if(isAdmin)loadDudas();
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)return;loadRev();if(isAdmin)loadDudas();if(Date.now()-signedAt>36e6)signSprites().then(()=>refresh(true)).catch(()=>{});});
+    sb.channel('rev').on('postgres_changes',{event:'*',schema:'public',table:'rev_status'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_comments'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_deleted'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_preguntas'},()=>loadPreg()).subscribe();
+    if(isAdmin)loadDudas();loadPreg();
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)return;loadRev();if(isAdmin)loadDudas();loadPreg();if(Date.now()-signedAt>36e6)signSprites().then(()=>refresh(true)).catch(()=>{});});
     loadAccess();
   }catch(e){console.error(e);$('#ptxt').textContent='No se ha podido cargar el catálogo. Recarga la página.';}
 }
