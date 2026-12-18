@@ -581,7 +581,8 @@ let DEL={};                                     /* versiones eliminadas por el a
 const DU={on:LS.get('cosmic_dudas',false),list:[]};
 const PQ={on:LS.get('cosmic_preg',false),list:[],draft:{},sig:''};   /* PREGUNTAS AL CLIENTE: las envía el admin desde DUDAS (tabla rev_preguntas, imágenes en preguntas/) */
 const panelOn=()=>(isAdmin&&DU.on)||PQ.on;   /* DUDAS: solo admin (tabla rev_dudas, imágenes en dudas/) */
-const F=Object.assign({q:'',col:'',tipo:'',fin:'',view:'',st:'con',sort:'ref',unseen:false,cm:false,lay:'img'},LS.get('cosmic_filters',{}));
+const F=Object.assign({q:'',col:'',tipo:'',fin:'',view:'',st:'con',nook:false,sort:'ref',unseen:false,cm:false,lay:'img'},LS.get('cosmic_filters',{}));
+if(F.st==='nook'){F.st='con';F.nook=true;}
 let list=[],shown=0,famList=[];
 const PAGE=60;
 
@@ -678,7 +679,8 @@ function passBase(s){
   return true;
 }
 function passState(s,st){
-  if(F.st==='con'){if(st==='falta')return false;}else if(F.st==='nook'){if(st==='ok')return false;}else if(F.st&&F.st!==st)return false;
+  if(F.nook&&st==='ok')return false;
+  if(F.st==='con'){if(st==='falta')return false;}else if(F.st&&F.st!==st)return false;
   if(F.unseen&&!unseen(s))return false;
   if(F.cm&&!cms(s).length)return false;
   return true;
@@ -704,9 +706,9 @@ function refresh(keep){
   const con=cnt.revisar+cnt.cambios+cnt.corregida+cnt.ok;
   const chips=[['','Todas',con+cnt.falta,null],['con','Hechas',con,null],['revisar','Pendientes de revisión',cnt.revisar,'rev'],['cambios','Pendientes de corrección',cnt.cambios,'chg'],['corregida','Pendientes de validación',cnt.corregida,'fix'],['ok','OK',cnt.ok,'ok'],['falta','Faltan',cnt.falta,'miss']];
   const duOn=isAdmin&&DU.on,pqOn=PQ.on&&!duOn,pqOpen=PQ.list.filter(p=>!p.resuelta&&(isAdmin||!p.respuesta)).length;
-  /* chip OK con tres pulsaciones: solo las OK -> todas menos las OK (rojo) -> sin filtro */
-  const noOk=F.st==='nook';if(noOk){const i=chips.findIndex(c=>c[0]==='ok');chips[i]=['nook','Sin las OK',cnt.revisar+cnt.cambios+cnt.corregida+cnt.falta,null];}
-  $('#stChips').replaceChildren(...chips.map(c=>h('button',{class:'chip'+(c[0]==='nook'?' neg':''),type:'button',title:c[0]==='ok'?'Pulsa otra vez para ocultar las OK':c[0]==='nook'?'Pulsa otra vez para quitar el filtro':null,'aria-pressed':String(!duOn&&!pqOn&&F.st===c[0]),onclick:()=>{F.st=c[0]==='ok'?(F.st==='ok'&&!duOn&&!pqOn?'nook':'ok'):c[0]==='nook'?(duOn||pqOn?'nook':''):c[0];setDu(false);setPq(false);save();refresh();}},c[3]&&h('span',{class:'dot '+c[3]}),c[1],h('span',{class:'c',text:c[2]}))),
+  /* chip OK con tres pulsaciones: solo las OK -> oculta las OK manteniendo el filtro anterior (rojo) -> normal */
+  if(F.nook){chips.forEach(c=>{if(c[0]===''||c[0]==='con')c[2]-=cnt.ok;});const k=chips.findIndex(c=>c[0]==='ok');chips[k]=['ok','Sin las OK',cnt.ok,null];}
+  $('#stChips').replaceChildren(...chips.map(c=>h('button',{class:'chip'+(c[0]==='ok'&&F.nook?' neg':''),type:'button',title:c[0]==='ok'?(F.nook?'Pulsa otra vez para volver a mostrar las OK':F.st==='ok'?'Pulsa otra vez para ocultar las OK y volver al filtro anterior':'Solo las OK. Pulsa otra vez para ocultarlas'):null,'aria-pressed':String(!duOn&&!pqOn&&(c[0]==='ok'?(F.st==='ok'||F.nook):F.st===c[0])),onclick:()=>{if(c[0]==='ok'){if(F.nook)F.nook=false;else if(F.st==='ok'&&!duOn&&!pqOn){F.st=F.prevSt||'con';F.nook=true;}else{if(F.st!=='ok')F.prevSt=F.st;F.st='ok';}}else F.st=c[0];setDu(false);setPq(false);save();refresh();}},c[3]&&h('span',{class:'dot '+c[3]}),c[1],h('span',{class:'c',text:c[2]}))),
     isAdmin?h('button',{class:'chip du',type:'button','aria-pressed':String(duOn),title:'Preguntas del estudio. Solo las ves tú.',onclick:()=>{setDu(true);refresh();}},'DUDAS',h('span',{class:'c',text:'('+DU.list.filter(d=>!d.resuelta).length+')'})):null,
     (isAdmin||PQ.list.length)?h('button',{class:'chip pq',type:'button','aria-pressed':String(pqOn),title:isAdmin?'Preguntas enviadas al cliente y sus respuestas.':'Preguntas del estudio sobre imágenes concretas.',onclick:()=>{setPq(true);refresh();}},isAdmin?'DUDAS CLIENTE':'PREGUNTAS DEL ESTUDIO',h('span',{class:'c',text:'('+pqOpen+')'})):null);
   $('#tUnseen').setAttribute('aria-pressed',String(F.unseen));$('#tCm').setAttribute('aria-pressed',String(F.cm));
@@ -779,7 +781,7 @@ function initFilters(){
   $('#tUnseen').onclick=()=>{F.unseen=!F.unseen;save();refresh();};
   $('#tCm').onclick=()=>{F.cm=!F.cm;save();refresh();};
   $('#mImg').onclick=()=>{F.lay='img';setDu(false);save();refresh();};$('#mAcc').onclick=()=>{F.lay='acc';setDu(false);save();refresh();};
-  $('#bClear').onclick=()=>{setDu(false);Object.assign(F,{q:'',col:'',tipo:'',fin:'',view:'',st:'con',unseen:false,cm:false});save();initSel();refresh();};
+  $('#bClear').onclick=()=>{setDu(false);Object.assign(F,{q:'',col:'',tipo:'',fin:'',view:'',st:'con',nook:false,unseen:false,cm:false});save();initSel();refresh();};
   $('#bBulk').onclick=bulkAsk;
   new IntersectionObserver(es=>{if(es[0].isIntersecting)more();},{root:$('#scroll'),rootMargin:'600px'}).observe($('#sentinel'));
 }
