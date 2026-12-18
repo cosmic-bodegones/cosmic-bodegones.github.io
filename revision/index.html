@@ -69,6 +69,7 @@ button{cursor:pointer}
 .chip .c{font:500 12px var(--font-m);color:var(--muted)}
 .chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .chip[aria-pressed="true"] .c{color:inherit;opacity:.75}
+.chip.neg,.chip.neg[aria-pressed="true"]{background:#B3261E;border-color:#B3261E;color:#fff}
 .dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--rev)}
 .dot.ok{background:var(--ok)}.dot.chg{background:var(--chg)}.dot.fix{background:var(--fix)}.dot.rev{background:var(--rev)}
 .dot.miss{background:transparent;border:1.5px dashed var(--miss)}
@@ -677,7 +678,7 @@ function passBase(s){
   return true;
 }
 function passState(s,st){
-  if(F.st==='con'){if(st==='falta')return false;}else if(F.st&&F.st!==st)return false;
+  if(F.st==='con'){if(st==='falta')return false;}else if(F.st==='nook'){if(st==='ok')return false;}else if(F.st&&F.st!==st)return false;
   if(F.unseen&&!unseen(s))return false;
   if(F.cm&&!cms(s).length)return false;
   return true;
@@ -703,7 +704,9 @@ function refresh(keep){
   const con=cnt.revisar+cnt.cambios+cnt.corregida+cnt.ok;
   const chips=[['','Todas',con+cnt.falta,null],['con','Hechas',con,null],['revisar','Pendientes de revisión',cnt.revisar,'rev'],['cambios','Pendientes de corrección',cnt.cambios,'chg'],['corregida','Pendientes de validación',cnt.corregida,'fix'],['ok','OK',cnt.ok,'ok'],['falta','Faltan',cnt.falta,'miss']];
   const duOn=isAdmin&&DU.on,pqOn=PQ.on&&!duOn,pqOpen=PQ.list.filter(p=>!p.resuelta&&(isAdmin||!p.respuesta)).length;
-  $('#stChips').replaceChildren(...chips.map(c=>h('button',{class:'chip',type:'button','aria-pressed':String(!duOn&&!pqOn&&F.st===c[0]),onclick:()=>{F.st=c[0];setDu(false);setPq(false);save();refresh();}},c[3]&&h('span',{class:'dot '+c[3]}),c[1],h('span',{class:'c',text:c[2]}))),
+  /* chip OK con tres pulsaciones: solo las OK -> todas menos las OK (rojo) -> sin filtro */
+  const noOk=F.st==='nook';if(noOk){const i=chips.findIndex(c=>c[0]==='ok');chips[i]=['nook','Sin las OK',cnt.revisar+cnt.cambios+cnt.corregida+cnt.falta,null];}
+  $('#stChips').replaceChildren(...chips.map(c=>h('button',{class:'chip'+(c[0]==='nook'?' neg':''),type:'button',title:c[0]==='ok'?'Pulsa otra vez para ocultar las OK':c[0]==='nook'?'Pulsa otra vez para quitar el filtro':null,'aria-pressed':String(!duOn&&!pqOn&&F.st===c[0]),onclick:()=>{F.st=c[0]==='ok'?(F.st==='ok'&&!duOn&&!pqOn?'nook':'ok'):c[0]==='nook'?(duOn||pqOn?'nook':''):c[0];setDu(false);setPq(false);save();refresh();}},c[3]&&h('span',{class:'dot '+c[3]}),c[1],h('span',{class:'c',text:c[2]}))),
     isAdmin?h('button',{class:'chip du',type:'button','aria-pressed':String(duOn),title:'Preguntas del estudio. Solo las ves tú.',onclick:()=>{setDu(true);refresh();}},'DUDAS',h('span',{class:'c',text:'('+DU.list.filter(d=>!d.resuelta).length+')'})):null,
     (isAdmin||PQ.list.length)?h('button',{class:'chip pq',type:'button','aria-pressed':String(pqOn),title:isAdmin?'Preguntas enviadas al cliente y sus respuestas.':'Preguntas del estudio sobre imágenes concretas.',onclick:()=>{setPq(true);refresh();}},isAdmin?'DUDAS CLIENTE':'PREGUNTAS DEL ESTUDIO',h('span',{class:'c',text:'('+pqOpen+')'})):null);
   $('#tUnseen').setAttribute('aria-pressed',String(F.unseen));$('#tCm').setAttribute('aria-pressed',String(F.cm));
