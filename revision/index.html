@@ -650,6 +650,8 @@ async function loadRev(){if(loading){again=true;return;}loading=true;
   loading=false;if(again){again=false;loadRev();}}
 const rtLoad=()=>{clearTimeout(rt);rt=setTimeout(loadRev,400);};
 async function signed(p){const c=SIGN[p];if(c&&c.t>Date.now())return c.u;const{data,error}=await sb.storage.from(CFG.bucket).createSignedUrl(p,43200);if(error)throw error;SIGN[p]={u:data.signedUrl,t:Date.now()+4e7};return data.signedUrl;}
+/* el catalogo se pide siempre con una firma nueva: con la misma URL la CDN de Supabase devuelve una copia antigua */
+async function freshCat(){const{data,error}=await sb.storage.from(CFG.bucket).createSignedUrl('data/catalog.json',120);if(error)throw error;return(await fetch(data.signedUrl,{cache:'no-store'})).json();}
 async function signSprites(){const paths=Object.values(CAT.th).map(t=>t.f);if(!paths.length)return;const{data,error}=await sb.storage.from(CFG.bucket).createSignedUrls(paths,43200);if(error)throw error;
   data.forEach(d=>{if(d.signedUrl)SIGN[d.path]={u:d.signedUrl,t:Date.now()+4e7};});signedAt=Date.now();}
 let srcTok=0;
@@ -1194,7 +1196,7 @@ async function start(){
 }
 async function loadApp(){
   try{
-    const u=await signed('data/catalog.json');CAT=await(await fetch(u,{cache:'no-store'})).json();
+    CAT=await freshCat();
     build();try{setDel(await fetchAll('rev_deleted'));}catch(e){console.error(e);}
     await Promise.all([signSprites(),signAlt()]);initFilters();mode='db';setConn();refresh();await loadRev();fromHash();window.addEventListener('hashchange',fromHash);
     sb.channel('rev').on('postgres_changes',{event:'*',schema:'public',table:'rev_status'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_comments'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_deleted'},rtLoad).on('postgres_changes',{event:'*',schema:'public',table:'rev_preguntas'},()=>loadPreg()).subscribe();
@@ -1205,7 +1207,7 @@ async function loadApp(){
 }
 async function watchCat(id){toast('Actualizando el retoque… tarda unos segundos.');const old=JSON.stringify(CAT.img[id]||{});
   for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,3000));
-    try{const u=await signed('data/catalog.json');const c=await(await fetch(u,{cache:'no-store'})).json();
+    try{const c=await freshCat();
       if(JSON.stringify(c.img[id]||{})!==old){CAT=c;SLOTS.forEach(o=>{o.img0=CAT.img[o.id]||null;derive(o);});await signSprites();await signAlt();refresh(true);if(V.cur){showImg();renderPanel();}toast('Retoque actualizado.');return;}}catch(e){}}
   toast('No ha llegado ningún cambio. ¿Has guardado el archivo?');}
 function fromHash(){const id=location.hash.slice(1).replace(/-closeup-0/,'_closeup_0').replace(/-despiece$/,'_despiece').replace(/-cepillo$/,'_cepillo').replace(/-producto-0/,'_producto_0').replace(/-ambiente$/,'_ambiente');if(id&&BYID[id]){if(!V.cur||V.cur.id!==id)openV(id,true);}}
